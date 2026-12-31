@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **CSV export (`scan_repo.py`)**:
+  - Add `--csv` stdout mode and combinable `--csv-out` with fixed columns (`rule` through `note`), RFC 4180 quoting, and formula-injection escaping; existing reports are unchanged (`tests/test_scanner_cli.py`, `tests/test_schema.py`).
 - **Cross-line Python `config_source` tracking (`ast_python.py`, `scan_repo.py`)**:
   - Add `analyze_python_with_config()` to track per-scope variable origin (`config` | `hardcoded` | `unknown`) across assignments, branches (conflicting branches stay `unknown`), `os.getenv`/`config`/`settings` lookups, and algorithm-parameterized calls (keeping fixed-algorithm keygen calls `hardcoded` and preserving sibling-function isolation and `analyze_python()`'s 4-tuple API).
 - **Offline TLS negotiated-group log summarizer (`summarize_tls_logs.py`, `cli.py`, `pyproject.toml`)**:

@@ -1,3 +1,5 @@
+import csv
+import io
 import json
 import os
 import subprocess
@@ -104,6 +106,45 @@ class TestSchema(unittest.TestCase):
             self.assertIn("tls-groups-pq", driver_rule_ids)
             for res in run["results"]:
                 self.assertIn(res["ruleId"], driver_rule_ids)
+
+    def test_csv_schema_contract(self):
+        proc = subprocess.run(
+            [sys.executable, SCAN_SCRIPT, SAMPLE_REPO, "--csv", "--fail-on", "HIGH"],
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        rows = list(csv.reader(io.StringIO(proc.stdout)))
+        self.assertEqual(rows[0], [
+            "rule", "category", "severity", "confidence", "path_type",
+            "config_source", "file", "line", "count", "snippet", "note",
+        ])
+        findings = json.loads(subprocess.run(
+            [sys.executable, SCAN_SCRIPT, SAMPLE_REPO, "--json"],
+            capture_output=True, text=True, timeout=30,
+        ).stdout)["findings"]
+        self.assertEqual(len(rows) - 1, len(findings))
+        for row in rows[1:]:
+            self.assertEqual(len(row), len(rows[0]))
+            self.assertTrue(row[0])
+            self.assertIn(row[2], ("HIGH", "MEDIUM", "LOW", "INFO"))
+            self.assertTrue(row[7].isdigit(), row)
+            self.assertTrue(row[8].isdigit(), row)
+            self.assertNotIn("\\", row[6])
+
+        with tempfile.TemporaryDirectory() as d:
+            csv_path = os.path.join(d, "report.csv")
+            out = subprocess.run(
+                [sys.executable, SCAN_SCRIPT, SAMPLE_REPO, "--csv-out", csv_path],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(out.returncode, 0, out.stderr)
+            with open(csv_path, encoding="utf-8", newline="") as fh:
+                self.assertEqual(fh.read(), proc.stdout)
+            bad = subprocess.run(
+                [sys.executable, SCAN_SCRIPT, SAMPLE_REPO, "--csv", "--sarif"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(bad.returncode, 2)
 
 
 if __name__ == "__main__":

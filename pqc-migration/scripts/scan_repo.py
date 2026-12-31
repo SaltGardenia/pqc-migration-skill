@@ -15,8 +15,10 @@ Severity reflects "harvest now, decrypt later" (HNDL) risk:
     INFO   - context (key files, crypto libraries, PQC already present, or downweighted)
 """
 import argparse
+import csv
 import fnmatch
 import hashlib
+import io
 import json
 import os
 import re
@@ -1749,6 +1751,51 @@ def render_sarif(findings):
     return json.dumps(sarif, indent=2)
 
 
+CSV_COLUMNS = (
+    "rule", "category", "severity", "confidence", "path_type",
+    "config_source", "file", "line", "count", "snippet", "note",
+)
+
+
+def _csv_cell(value):
+    """Defuse a string a spreadsheet would run as a formula."""
+    if isinstance(value, str) and value.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + value
+    return value
+
+
+def render_csv(findings):
+    """Render findings as RFC 4180 CSV, one row per finding.
+
+    Quoting follows RFC 4180; lines end with LF like the other reports, so the
+    same scan produces the same bytes on every platform.
+    """
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(CSV_COLUMNS)
+    for f in sorted(
+        findings,
+        key=lambda f: (
+            SEV_ORDER[f["severity"]], f["rule"], f["file"], f["line"],
+            str(f.get("snippet", "")), str(f.get("note", "")),
+        ),
+    ):
+        writer.writerow([
+            _csv_cell(f.get("rule", "")),
+            _csv_cell(f.get("category", "")),
+            _csv_cell(f.get("severity", "")),
+            _csv_cell(f.get("confidence", "")),
+            _csv_cell(f.get("path_type", "")),
+            _csv_cell(f.get("config_source", "")),
+            _csv_cell(f.get("file", "").replace("\\", "/")),
+            f.get("line", 0),
+            f.get("count", 1),
+            _csv_cell(f.get("snippet", "")),
+            _csv_cell(f.get("note", "")),
+        ])
+    return out.getvalue()
+
+
 def finding_fingerprint(finding, hit_snippets=None):
     """Stable SHA-256 fingerprint for baseline matching using all redacted hit snippets when available."""
     key = (finding.get("rule", ""), finding.get("file", ""))
@@ -1869,6 +1916,7 @@ def main():
     output_mode.add_argument("--cbom", action="store_true", help="output CycloneDX 1.6 CBOM JSON instead of markdown")
     output_mode.add_argument("--graph", action="store_true", help="output cryptographic dependency graph and risk scores")
     output_mode.add_argument("--html", action="store_true", help="output standalone offline HTML report instead of markdown")
+    output_mode.add_argument("--csv", action="store_true", help="output CSV instead of markdown")
     ap.add_argument("--graph-format", choices=["json", "mermaid"], default="json",
                     help="format for --graph output (default: json)")
     ap.add_argument("--max-per-rule", type=int, default=None,
@@ -1885,6 +1933,7 @@ def main():
     ap.add_argument("--graph-out", help="write dependency graph JSON/Mermaid to PATH in the same scan pass")
     ap.add_argument("--sarif-out", help="write SARIF 2.1.0 JSON to PATH in the same scan pass")
     ap.add_argument("--html-out", help="write standalone offline HTML report to PATH in the same scan pass")
+    ap.add_argument("--csv-out", help="write CSV output to PATH in the same scan pass")
     args = ap.parse_args()
 
     if args.max_per_rule is not None and args.max_per_rule <= 0:
@@ -2017,6 +2066,9 @@ def main():
     if args.html_out:
         if not _write_out(args.html_out, html_output):
             return 2
+    if args.csv_out:
+        if not _write_out(args.csv_out, render_csv(findings)):
+            return 2
 
     if args.json:
         print(json.dumps(_build_json_payload(), indent=2))
@@ -2033,6 +2085,8 @@ def main():
             print(json.dumps(graph_data, indent=2))
     elif args.html:
         print(html_output, end="")
+    elif args.csv:
+        print(render_csv(findings), end="")
     elif args.full:
         print(render_markdown(findings, n, args.max_per_rule, pqcignore_hits, is_repo_local, long_line_skips, skipped_counts))
     else:

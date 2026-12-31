@@ -1,3 +1,5 @@
+import csv
+import io
 import json
 import os
 import subprocess
@@ -535,11 +537,53 @@ class TestScannerCLI(unittest.TestCase):
             with open(blocker, "w", encoding="utf-8") as fh:
                 fh.write("not a directory\n")
             blocked_path = os.path.join(blocker, "report.out")
-            for flag in ("--json-out", "--sarif-out", "--cbom-out", "--graph-out"):
+            for flag in ("--json-out", "--sarif-out", "--cbom-out", "--graph-out", "--csv-out"):
                 r = self._run(d, flag, blocked_path)
                 self.assertEqual(r.returncode, 2, f"{flag} failed: {r.stderr}")
                 self.assertIn("error:", r.stderr, flag)
                 self.assertNotIn("Traceback", r.stderr, flag)
+
+    def test_csv_export_matches_json_out_and_escapes_formulas(self):
+        scripts_dir = os.path.join(ROOT, "pqc-migration", "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import scan_repo
+
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "a.js"), "w", encoding="utf-8") as fh:
+                fh.write("jwt.sign(p, k, { algorithm: 'RS256' });\n")
+
+            r = self._run(d, "--csv")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            rows = list(csv.reader(io.StringIO(r.stdout)))
+            self.assertEqual(rows[0], list(scan_repo.CSV_COLUMNS))
+            self.assertEqual(len(rows), 2, r.stdout)
+            self.assertTrue(all(len(row) == len(scan_repo.CSV_COLUMNS) for row in rows))
+            self.assertEqual(rows[1][0], "jwt-sig")
+
+            csv_path = os.path.join(d, "out.csv")
+            r_out = self._run(d, "--csv-out", csv_path, "--json")
+            self.assertEqual(r_out.returncode, 0, r_out.stderr)
+            with open(csv_path, encoding="utf-8", newline="") as fh:
+                self.assertEqual(fh.read(), r.stdout)
+
+            # --csv replaces the markdown report like the other stdout modes
+            self.assertEqual(self._run(d, "--csv", "--json").returncode, 2)
+            self.assertEqual(self._run(d, "--csv", "--full").returncode, 2)
+
+            escaped = list(csv.reader(io.StringIO(scan_repo.render_csv([
+                {
+                    "rule": "=cmd", "category": "+cat", "severity": "HIGH",
+                    "confidence": "-conf", "path_type": "@path",
+                    "config_source": "\tcfg", "file": "a\\b.js", "line": 3,
+                    "count": 2, "snippet": "-2+3", "note": "=1+1",
+                },
+            ]))))
+            self.assertEqual(escaped[0], list(scan_repo.CSV_COLUMNS))
+            self.assertEqual(escaped[1], [
+                "'=cmd", "'+cat", "HIGH", "'-conf", "'@path", "'\tcfg",
+                "a/b.js", "3", "2", "'-2+3", "'=1+1",
+            ])
 
     def test_diff_mode_and_ref_validation(self):
         with tempfile.TemporaryDirectory() as d:
