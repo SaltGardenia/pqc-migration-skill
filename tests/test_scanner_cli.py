@@ -585,6 +585,14 @@ class TestScannerCLI(unittest.TestCase):
                 "a/b.js", "3", "2", "'-2+3", "'=1+1",
             ])
 
+            # A hand-built finding may carry a severity no rule uses: it sorts last.
+            odd = list(csv.reader(io.StringIO(scan_repo.render_csv([
+                {"rule": "odd", "severity": "BOGUS", "file": "a.py", "line": 1},
+                {"rule": "known", "severity": "HIGH", "file": "a.py", "line": 2},
+            ]))))
+            self.assertEqual([row[0] for row in odd[1:]], ["known", "odd"])
+            self.assertEqual(odd[2][2], "BOGUS")
+
     def test_diff_mode_and_ref_validation(self):
         with tempfile.TemporaryDirectory() as d:
             for bad_ref in ("--help", "-n", "main;id", "main branch", "HEAD\n"):

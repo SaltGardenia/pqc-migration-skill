@@ -1776,7 +1776,8 @@ def render_csv(findings):
     for f in sorted(
         findings,
         key=lambda f: (
-            SEV_ORDER[f["severity"]], f["rule"], f["file"], f["line"],
+            # A hand-built finding may carry a severity no rule uses; it sorts last.
+            SEV_ORDER.get(f.get("severity"), 9), f["rule"], f["file"], f["line"],
             str(f.get("snippet", "")), str(f.get("note", "")),
         ),
     ):
